@@ -1,0 +1,17 @@
+node_modules
+problem_set
+upload
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+.git
+logs
+data
+test
+tests
+scripts
+nightwatch
+*.zip
+*.pdf
