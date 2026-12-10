@@ -19,3 +19,8 @@ node_modules/
 *.log
 logs/
 data/
+
+# runtime state
+*.db
+*.db-wal
+*.db-shm

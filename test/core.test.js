@@ -99,7 +99,7 @@ test("GET /health returns 200 {status:ok}; unknown path 404", async () => {
     const res = await fetch(`${base}/health`);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { status: "ok" });
-    assert.equal((await fetch(`${base}/decide`, { method: "POST", body: "{}" })).status, 404);
+    assert.equal((await fetch(`${base}/decide`, { method: "POST", body: "{}" })).status, 400);
   } finally {
     server.close();
   }

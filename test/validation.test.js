@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { preAdmit, validateEvent, digestOf, canonicalJson, stateError, TYPE_FIELDS } from "../src/validation.js";
+import { preAdmit, validateEvent, digestOf, canonicalJson, stateError, TYPE_FIELDS, DIGEST_VERSION } from "../src/validation.js";
 import { stringifyJson, parseJson } from "../src/json.js";
 
 const ACCOUNTS = new Set(["A-1", "A-2"]);
@@ -285,4 +285,19 @@ test("hostile identifiers: prototype keys are not fields", () => {
   const text = `{"__proto__":{"seq":1},"session_id":"S-1","type":"SESSION_END","ts":"${TS}","received_at":"${TS}"}`;
   assert.equal(preAdmit(text, lookup).body?.error, "MISSING_FIELD"); // seq comes only from own properties
   assert.equal(validateEvent(Object.create({ seq: 1n })), "MISSING_FIELD");
+});
+
+test("identity ignores only the top-level received_at (organizer clarification 3)", () => {
+  const body = (o = {}) => stringifyJson({ session_id: "S-1", seq: 2n, type: "SIM_SWAP", ts: TS, received_at: "2026-12-10T23:00:03+06:00", customer: customer(), ...o });
+  const id = (text) => { const r = preAdmit(text, lookup); assert.ok(r.ok, text); return r.digest; };
+  const base = id(body());
+  assert.equal(id(body({ received_at: "2026-12-11T09:00:00+06:00" })), base); // only received_at differs
+  assert.notEqual(id(body({ ts: "2026-12-10T22:59:59+06:00" })), base);
+  assert.notEqual(id(body({ customer: { ...customer(), received_at: "x" } })), base); // nested received_at is data
+  const nestedA = id(body({ customer: { ...customer(), received_at: "x" } }));
+  const nestedB = id(body({ customer: { ...customer(), received_at: "y" } }));
+  assert.notEqual(nestedA, nestedB);
+  assert.notEqual(id(body({ extra: 9007199254740993n })), id(body({ extra: 9007199254740992n }))); // exact large integers
+  assert.notEqual(id(body({ extra: 1n })), base); // extras still count
+  assert.equal(DIGEST_VERSION, 2);
 });
