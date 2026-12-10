@@ -15,3 +15,7 @@ htmlcov/
 problem_set/
 upload/
 *.zip
+node_modules/
+*.log
+logs/
+data/
