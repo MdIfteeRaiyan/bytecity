@@ -6,10 +6,12 @@ condition evaluator. It is **not yet a runnable HTTP service**; the compiler,
 session sequencer, ledger, validation, server and deployment remain to build.
 
 ## First verification
-Python 3.11+; no dependencies are required for the core.
+Node.js 24, no dependencies. All JSON integers are BigInt (`src/json.js`).
 ```sh
-python -m unittest discover -s tests -v
+npm test      # node:test
+npm start     # binds 0.0.0.0:$PORT (default 8080); GET /health
 ```
+The Python starter in `nightwatch/` and `tests/` is kept as a behavioral reference only.
 
 To also verify the official Night 0 feature values, extract the supplied
 contest ZIP into the repository root so that
