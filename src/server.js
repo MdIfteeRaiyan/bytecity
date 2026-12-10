@@ -9,7 +9,9 @@ const send = (res, status, payload) => {
 };
 
 // Each request awaits the shared per-seq Promise; closing the socket neither cancels it nor affects other waiters.
-export function createServer({ engine = createEngine({ dbPath: process.env.DB_PATH ?? ":memory:" }) } = {}) {
+// Logs carry session ids, seqs and ranges only: never payloads, memos or credentials.
+const logLine = (o) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }));
+export function createServer({ engine = createEngine({ dbPath: process.env.DB_PATH ?? ":memory:", log: logLine, onError: (e) => console.error(JSON.stringify({ t: new Date().toISOString(), event: "error", message: String(e?.message ?? e) })) }) } = {}) {
   const server = http.createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0];
     if (req.method === "GET" && path === "/health") return send(res, 200, '{"status":"ok"}');

@@ -21,7 +21,7 @@ const errorReply = (status, code) => reply(status, { error: code });
 export function snapshotOf(state) {
   return stringifyJson({
     balances: [...state.balances], frozen: [...state.frozen], holds: [...state.holds], holdUsage: [...state.holdUsage],
-    holdCapacity: state.holdCapacity, confirmedFraud: [...state.confirmedFraud], live: { default: state.live.default, rules: state.live.order },
+    holdCapacity: state.holdCapacity, gapMs: state.gapMs, confirmedFraud: [...state.confirmedFraud], live: { default: state.live.default, rules: state.live.order },
   });
 }
 
@@ -35,13 +35,14 @@ function restoreState(snapshotText, historyEvents) {
     holds: new Map(s.holds.map(([seq, h]) => [Number(seq), h])),
     holdUsage: new Map(s.holdUsage.map(([k, n]) => [k, Number(n)])),
     holdCapacity: s.holdCapacity,
+    gapMs: s.gapMs === undefined ? undefined : Number(s.gapMs),
     confirmedFraud: new Set(s.confirmedFraud),
     history: historyEvents,
     bySeq: new Map(historyEvents.map((e) => [Number(e.seq), e])),
   };
 }
 
-export function createEngine({ dbPath = ":memory:", store = new Store(dbPath), clock = realClock, gapMs = GAP_MS, gapBudgetMs = GAP_BUDGET_MS, onError = () => {} } = {}) {
+export function createEngine({ dbPath = ":memory:", store = new Store(dbPath), clock = realClock, gapMs = GAP_MS, gapBudgetMs = GAP_BUDGET_MS, onError = () => {}, log = () => {} } = {}) {
   const sessions = new Map();
 
   function newSession(id, accounts) {
@@ -82,6 +83,7 @@ export function createEngine({ dbPath = ":memory:", store = new Store(dbPath), c
       if (event.type !== "SESSION_START" || seq !== 1) return errorReply(400, "INVALID_FIELD"); // only a seq-1 START creates a night
       sess = newSession(event.session_id, new Set(event.config.accounts.map((a) => a.account_id)));
       sessions.set(sess.id, sess);
+      log({ event: "session_created", session: sess.id });
     }
     const done = sess.completed.get(seq);
     if (done) return done.digest === digest ? { status: done.status, body: done.body } : errorReply(409, "PAYLOAD_MISMATCH");
@@ -133,6 +135,7 @@ export function createEngine({ dbPath = ":memory:", store = new Store(dbPath), c
       sess.gap = null;
       sess.completed.set(p.seq, { digest: p.digest, status: result.status, body });
       sess.pending.delete(p.seq);
+      if (result.status === 422) log({ event: "compilation_failed", session: sess.id, seq: p.seq });
       p.resolve({ status: result.status, body });
     } catch (error) {
       onError(error);
@@ -148,8 +151,9 @@ export function createEngine({ dbPath = ":memory:", store = new Store(dbPath), c
     disarm(sess);
     const now = clock.now();
     const oldest = Math.min(...[...sess.pending.values()].map((p) => p.admittedAt));
-    const deadline = Math.min(now + gapMs, oldest + gapBudgetMs);
+    const deadline = Math.min(now + (sess.state?.gapMs ?? gapMs), oldest + gapBudgetMs);
     sess.gap = { seq: sess.nextSeq, deadline };
+    sess.gapStart = now;
     sess.timer = clock.setTimeout(() => onGap(sess), Math.max(0, deadline - now));
   }
 
@@ -169,6 +173,7 @@ export function createEngine({ dbPath = ":memory:", store = new Store(dbPath), c
         store.saveCursor(sess.id, first, JSON.stringify(next));
         sess.skipped = next;
         sess.nextSeq = first;
+        log({ event: "gap_skip", session: sess.id, from: sess.skipped.at(-1)[0], to: sess.skipped.at(-1)[1], waited_ms: Math.round(clock.now() - (sess.gapStart ?? clock.now())) });
       } catch (error) { onError(error); }
     }
     sess.gap = null;

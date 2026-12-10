@@ -21,6 +21,7 @@ export function newSession(config, live) {
     holds: new Map(), // seq -> { source, destination, amount, open }
     holdUsage: new Map(), // "YYYY-MM-DDTHH" -> number of final HOLDs
     holdCapacity: BigInt(config.hold_capacity_per_hour),
+    gapMs: Number(config.gap_timeout_ms), // config.gap_timeout_ms: how long the sequencer waits for one missing seq
     confirmedFraud: new Set(),
     history: [],
     bySeq: new Map(), // seq -> processed valid event
