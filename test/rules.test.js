@@ -58,13 +58,14 @@ test("default applies only when nothing matched", () => {
   assert.deepEqual([matched.decision, matched.reason_codes], ["APPROVE", ["NONE"]]); // a matching APPROVE rule beats a HOLD default
 });
 
-test("provisional aggregate policy: DECLINE > HOLD > APPROVE, distinct reasons in match order, freeze flag", () => {
+test("aggregate policy (organizer-confirmed): strongest decision wins; reasons only from matched rules with that decision", () => {
   const m = (decision, reason, freeze = false) => ({ id: reason, then: { decision, reason, freeze } });
   const pick = (...ms) => aggregate(ms, DEFAULT);
   assert.equal(pick(m("APPROVE", "A"), m("HOLD", "B")).decision, "HOLD");
   assert.equal(pick(m("HOLD", "B"), m("DECLINE", "C")).decision, "DECLINE");
   assert.equal(pick(m("DECLINE", "C"), m("HOLD", "B"), m("APPROVE", "A")).decision, "DECLINE");
-  assert.deepEqual(pick(m("HOLD", "B"), m("DECLINE", "C"), m("HOLD", "B")).reason_codes, ["B", "C"]); // repeats collapse
+  assert.deepEqual(pick(m("HOLD", "B"), m("DECLINE", "C"), m("HOLD", "B")).reason_codes, ["C"]); // only the winner's reasons
+  assert.deepEqual(pick(m("DECLINE", "C"), m("DECLINE", "D"), m("DECLINE", "C")).reason_codes, ["C", "D"]); // evaluation order, repeats collapse
   assert.deepEqual(pick(m("APPROVE", "NONE"), m("HOLD", "B")).reason_codes, ["B"]); // NONE only when nothing to report
   assert.deepEqual(pick(m("APPROVE", "NONE")).reason_codes, ["NONE"]);
   assert.equal(pick(m("DECLINE", "C", true), m("HOLD", "B")).freeze, true);
@@ -75,7 +76,7 @@ test("provisional aggregate policy: DECLINE > HOLD > APPROVE, distinct reasons i
 
 test("a conflicting-match ruleset flows through the policy end to end", () => {
   const out = run(ruleset(rule("R1", 1, ALWAYS, "HOLD", "MULE_ACTIVITY"), rule("R2", 2, ALWAYS, "DECLINE", "ACCOUNT_TAKEOVER", { freeze: true }), rule("R3", 3, ALWAYS, "HOLD", "MULE_ACTIVITY")));
-  assert.deepEqual([out.decision, out.reason_codes, out.matched_rules, out.freeze], ["DECLINE", ["MULE_ACTIVITY", "ACCOUNT_TAKEOVER"], ["R1", "R2", "R3"], true]);
+  assert.deepEqual([out.decision, out.reason_codes, out.matched_rules, out.freeze], ["DECLINE", ["ACCOUNT_TAKEOVER"], ["R1", "R2", "R3"], true]);
 });
 
 test("rule selection ignores ledger concerns: balance only matters as a fact", () => {
@@ -257,4 +258,18 @@ test("validation: rule and ruleset fields", () => {
 test("no reason family depends on rule id or memo text", () => {
   const a = run(ruleset(rule("R-ATO-01", 1, ALWAYS, "HOLD", "CARD_TESTING")), { ...EVENT, memo: "ACCOUNT_TAKEOVER" });
   assert.deepEqual([a.decision, a.reason_codes], ["HOLD", ["CARD_TESTING"]]);
+});
+
+test("organizer policy: only the winning decision's reasons are reported, every matched id is kept", () => {
+  const A = rule("R1", 1, ALWAYS, "APPROVE", "NONE");
+  const H = rule("R2", 2, ALWAYS, "HOLD", "MULE_ACTIVITY");
+  const D = rule("R3", 3, ALWAYS, "DECLINE", "ACCOUNT_TAKEOVER");
+  const D2 = rule("R4", 4, ALWAYS, "DECLINE", "CARD_TESTING");
+  const out = (...rs) => { const o = run(ruleset(...rs)); return [o.decision, o.reason_codes, o.matched_rules]; };
+  assert.deepEqual(out(A, H, D), ["DECLINE", ["ACCOUNT_TAKEOVER"], ["R1", "R2", "R3"]]);
+  assert.deepEqual(out(A, H, D, D2), ["DECLINE", ["ACCOUNT_TAKEOVER", "CARD_TESTING"], ["R1", "R2", "R3", "R4"]]); // evaluation order
+  assert.deepEqual(out(D, D2), ["DECLINE", ["ACCOUNT_TAKEOVER", "CARD_TESTING"], ["R3", "R4"]]);
+  assert.deepEqual(out(A, H), ["HOLD", ["MULE_ACTIVITY"], ["R1", "R2"]]); // HOLD beats APPROVE
+  const stopHold = rule("R2", 2, ALWAYS, "HOLD", "MULE_ACTIVITY", { stop: true });
+  assert.deepEqual(out(stopHold, D), ["HOLD", ["MULE_ACTIVITY"], ["R2"]]); // the stricter rule after a stop is never evaluated
 });

@@ -79,13 +79,14 @@ export function prepareRuleset(ruleset) {
   return Object.freeze({ default: d, order, readSet: [...readSet].sort() });
 }
 
-// PROVISIONAL (spec silent): strongest severity wins DECLINE > HOLD > APPROVE; reason codes are the
-// distinct reasons of all matched rules in match order, with NONE dropped when a real code exists;
-// default applies only when nothing matched; freeze = any matched DECLINE rule with freeze.
+// Organizer-confirmed policy: the strongest decision among the matched rules wins (DECLINE > HOLD > APPROVE).
+// Reason codes come only from matched rules with that same decision, distinct, in evaluation order, with NONE
+// dropped when a real code exists. Every matched id still goes to matched_rules (done by the caller).
+// Default applies only when nothing matched. Freeze = any matched DECLINE rule with freeze.
 export function aggregate(matched, dflt) {
   if (matched.length === 0) return { decision: dflt.decision, reason_codes: [dflt.reason], freeze: false };
   const decision = matched.reduce((best, m) => (SEVERITY[m.then.decision] > SEVERITY[best] ? m.then.decision : best), "APPROVE");
-  const reasons = [...new Set(matched.map((m) => m.then.reason))];
+  const reasons = [...new Set(matched.filter((m) => m.then.decision === decision).map((m) => m.then.reason))];
   const real = reasons.filter((r) => r !== "NONE");
   return {
     decision,

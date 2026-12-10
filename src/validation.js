@@ -128,8 +128,13 @@ export function canonicalJson(v) {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
   return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
 }
-// Identity covers the whole payload, extras included: a different extra is a different delivery.
-export const digestOf = (event) => createHash("sha256").update(canonicalJson(event)).digest("hex");
+// Identity (version 2) covers the whole payload, extras and nested fields included, except the top-level
+// received_at envelope field: a retry that differs only there is the same delivery. A nested received_at counts.
+export const DIGEST_VERSION = 2;
+export const digestOf = (event) => {
+  const { received_at: _envelope, ...identity } = event; // rest-spread copies own keys as data properties
+  return createHash("sha256").update(canonicalJson(identity)).digest("hex");
+};
 
 // accounts: Set of account ids for the session, or null when the session does not exist.
 export function stateError(event, accounts) {

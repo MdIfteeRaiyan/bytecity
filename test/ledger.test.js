@@ -347,3 +347,11 @@ test("exact JSON of a salary credit", () => {
   const b = run(session(), salary(2, 700)).body;
   assert.equal(stringifyJson({ ...b, explanation: "x" }), '{"decision":"APPROVE","reason_codes":["NONE"],"matched_rules":[],"actions":[],"balance_after":100700,"facts":{},"explanation":"x"}');
 });
+
+test("organizer policy + capacity override: HOLD winner over APPROVE; override gives only HOLD_CAPACITY_EXCEEDED and keeps all matched ids", () => {
+  const rs = [rule("R1", 1, ALWAYS, "APPROVE", "NONE"), rule("R2", 2, ALWAYS, "HOLD", "MULE_ACTIVITY")];
+  const open = run(newSession(CFG(1n), live(rs)), transfer(2, 100));
+  assert.deepEqual([open.body.decision, open.body.reason_codes, open.body.matched_rules], ["HOLD", ["MULE_ACTIVITY"], ["R1", "R2"]]);
+  const full = run(newSession(CFG(0n), live(rs)), transfer(2, 100));
+  assert.deepEqual([full.body.decision, full.body.reason_codes, full.body.matched_rules, full.body.balance_after], ["APPROVE", ["HOLD_CAPACITY_EXCEEDED"], ["R1", "R2"], 99900n]);
+});
