@@ -176,7 +176,7 @@ test("group errors: bare or, mixed connectors, wrong counts, dangling separators
   const t = (cond) => `If ${cond}, ${THEN}`;
   fails(t("A equals 1 or B equals 2"), "BARE_OR");
   fails(t("A equals 1 and B equals 2 or C equals 3"), "MIXED_CONNECTORS");
-  fails(t("all of these: A equals 1, B equals 2, or C equals 3"), "MIXED_CONNECTORS");
+  fails(t("all of these: A equals 1, B equals 2, or C equals 3"), "BARE_OR"); // the list ends at "or", which then has no group word
   fails(t("three things come together: A equals 1, B equals 2"), "LIST_COUNT_MISMATCH");
   fails(t("either A equals 1"), "EITHER_NEEDS_OR");
   fails(t("both A equals 1"), "BOTH_NEEDS_AND");
@@ -327,4 +327,21 @@ test("Night 0: both phrasings of R-ATO-02 give the same AST; R-ATO-03 matches th
   assert.deepEqual(strip(v2), RULE_02);
   assert.deepEqual(strip(r3), RULE_03);
   for (const r of [v1, v2, r3]) assert.doesNotThrow(() => validateCondition(r.when));
+});
+
+test("a colon list followed by a sibling clause: semicolon, other connector and counted lists all close the list", () => {
+  const a = L("A ⟨_⟩", "eq", 1n), b = L("B ⟨_⟩", "eq", 2n), c = L("C ⟨_⟩", "eq", 3n), d = L("D ⟨_⟩", "eq", 4n);
+  const t = (cond) => when(`If ${cond}, ${THEN}`);
+  assert.deepEqual(t("all of these: A equals 1, B equals 2, and C equals 3; and D equals 4"), { all: [{ all: [a, b, c] }, d] });
+  assert.deepEqual(t("any one of these: A equals 1, B equals 2, or C equals 3; and D equals 4"), { all: [{ any: [a, b, c] }, d] });
+  assert.deepEqual(t("either all of these: A equals 1, B equals 2, and C equals 3 or D equals 4"), { any: [{ all: [a, b, c] }, d] });
+  assert.deepEqual(t("both any one of these: A equals 1, B equals 2, or C equals 3 and D equals 4"), { all: [{ any: [a, b, c] }, d] });
+  assert.deepEqual(t("three things come together: A equals 1, B equals 2, and C equals 3, and D equals 4"), { all: [{ all: [a, b, c] }, d] });
+  assert.deepEqual(t("D equals 4; and all of these: A equals 1, B equals 2, and C equals 3"), { all: [d, { all: [a, b, c] }] });
+  assert.deepEqual(t("all of these: A equals 1, B equals 2, and C equals 3"), { all: [a, b, c] });
+});
+
+test("an either-list closed by an explicit or leaves the enclosing colon list its commas", () => {
+  const a = L("A ⟨_⟩", "eq", 1n), b = L("B ⟨_⟩", "eq", 2n), c = L("C ⟨_⟩", "eq", 3n), d = L("D ⟨_⟩", "eq", 4n), e = L("E ⟨_⟩", "eq", 5n);
+  assert.deepEqual(when(`If any one of these: either A equals 1 or B equals 2, C equals 3, D equals 4, or E equals 5, ${THEN}`), { any: [{ any: [a, b] }, c, d, e] });
 });

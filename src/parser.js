@@ -238,10 +238,11 @@ function skipLeadIn(st) { // "on top of both of those", "on top of that"
 function nextSeparator(st, kinds, commaKind = "and") {
   const { toks } = st;
   let q = st.p;
-  const comma = isS(toks[q], ",");
+  const comma = isS(toks[q], ",") || isS(toks[q], ";"); // ";" closes an open colon list, then separates like a comma
   if (comma) q++;
   let sep = null;
-  if (isW(toks[q], "and") || isW(toks[q], "or")) sep = toks[q++].w;
+  st.explicit = false;
+  if (isW(toks[q], "and") || isW(toks[q], "or")) { sep = toks[q++].w; st.explicit = true; }
   else if (comma) sep = commaKind;
   if (!sep || !kinds.includes(sep)) return null;
   st.p = q;
@@ -274,7 +275,11 @@ function parseItem(st) {
   }
   if (intro.kind === "either") {
     const items = [parseItem(st)];
-    while (nextSeparator(st, ["or"], "or")) items.push(parseItem(st));
+    // an explicit "or" closes the either-list, so the enclosing list keeps its own commas
+    while (nextSeparator(st, ["or"], "or")) {
+      items.push(parseItem(st));
+      if (st.explicit) break;
+    }
     if (items.length < 2) throw new ParseError("EITHER_NEEDS_OR", '"either" needs "or"');
     return { any: items };
   }
@@ -282,9 +287,10 @@ function parseItem(st) {
   const sepKind = intro.op === "all" ? "and" : "or";
   while (intro.count === undefined || items.length < intro.count) {
     const save = st.p;
+    if (isS(toks[st.p], ";")) break; // an explicit semicolon ends the list; the enclosing level takes the next clause
     const sep = nextSeparator(st, ["and", "or"], sepKind);
     if (!sep) break;
-    if (sep !== sepKind) throw new ParseError("MIXED_CONNECTORS", `a list of "${intro.op}" cannot use "${sep}"`);
+    if (sep !== sepKind) { st.p = save; break; } // a connector of the other kind belongs to the enclosing group
     if (st.p >= toks.length) { st.p = save; throw new ParseError("DANGLING_SEPARATOR", "list ends with a separator"); }
     items.push(parseItem(st));
   }
